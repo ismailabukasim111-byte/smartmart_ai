@@ -1,0 +1,41 @@
+
+name: Build SmartMart AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Extract project
+        run: |
+          unzip smartmart_ai_flutter_starter.zip -d source
+
+      - name: Prepare Flutter project
+        run: |
+          flutter create --project-name smartmart_ai --platforms=android build_app
+          cp source/pubspec.yaml build_app/pubspec.yaml
+          rm -rf build_app/lib
+          cp -r source/lib build_app/lib
+
+      - name: Install dependencies
+        working-directory: build_app
+        run: flutter pub get
+
+      - name: Build Android APK
+        working-directory: build_app
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartMart-AI-APK
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
