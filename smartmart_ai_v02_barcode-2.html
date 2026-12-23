@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123d32">
+<title>SmartMart AI v0.2</title>
+<style>
+:root{--g:#123d32;--mint:#e7f2ed;--bg:#f4f7f5;--ink:#17221d;--muted:#66756d;--line:#dce5df;--red:#a62c2c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--g);color:white;padding:20px 18px}header h1{margin:0;font-size:25px}header p{margin:4px 0 0;color:#d5e8df;font-size:13px}
+main{max-width:760px;margin:auto;padding:15px}.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:13px}
+h2{font-size:18px;margin:0 0 10px}.muted,.hint{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:var(--mint);padding:12px;border-radius:12px}.stat b{display:block;font-size:21px}.stat span{font-size:12px;color:var(--muted)}
+label{display:block;font-size:13px;font-weight:650;margin:10px 0 5px}input{width:100%;padding:12px;border:1px solid #cbd8d0;border-radius:10px;font:inherit;background:white}
+button{border:0;border-radius:10px;padding:12px 14px;font:600 14px system-ui;cursor:pointer;background:var(--g);color:white}
+button.secondary{background:var(--mint);color:var(--g);border:1px solid #c8ddd1}button.danger{background:#fff0f0;color:var(--red);border:1px solid #f0cccc}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.actions button{flex:1}
+.product{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.product:last-child{border:0}.product strong{display:block}.price{font-weight:750;white-space:nowrap}.tiny{font-size:12px;color:var(--muted);margin-top:3px}
+.empty{text-align:center;padding:20px;color:var(--muted)}video{width:100%;background:#111;border-radius:12px;max-height:300px;object-fit:cover}
+#cameraBox{display:none;margin-top:12px}#cameraStatus{margin-top:8px}.notice{background:#fff8e6;border:1px solid #f0dfad;border-radius:10px;padding:10px;font-size:12px;color:#66521d}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:8px 18px 24px}
+@media(max-width:420px){.grid{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header><h1>🛒 SmartMart AI</h1><p>Supermarket product & price manager · Version 0.2</p></header>
+<main>
+<section class="card"><div class="grid">
+<div class="stat"><b id="count">0</b><span>Products saved</span></div>
+<div class="stat"><b id="worth">₦0</b><span>Stock value at cost</span></div>
+</div></section>
+
+<section class="card">
+<h2>Scan a product barcode</h2>
+<p class="muted">Use your phone camera to read a barcode. The scanner looks up products already saved in this app.</p>
+<div class="actions">
+<button onclick="startCamera()">Open camera scanner</button>
+<button class="secondary" onclick="stopCamera()">Stop camera</button>
+</div>
+<div id="cameraBox">
+<video id="video" playsinline muted></video>
+<div id="cameraStatus" class="muted" role="status">Point the camera at a product barcode.</div>
+</div>
+<p class="hint">If camera scanning is unavailable in your browser, enter the barcode manually below.</p>
+<div class="notice">Camera access may require permission and a secure webpage (HTTPS). This downloaded-file version may not be allowed to use the camera on every phone.</div>
+</section>
+
+<section class="card">
+<h2 id="formTitle">Add a product</h2>
+<p class="muted">Save your own shop prices. Update them whenever supplier prices change.</p>
+<input id="editId" type="hidden">
+<label for="name">Product name *</label><input id="name" placeholder="e.g. Golden Penny Spaghetti">
+<label for="barcode">Barcode number (optional)</label><input id="barcode" inputmode="numeric" placeholder="Scan or type barcode">
+<div class="grid">
+<div><label for="cost">Buying price (₦)</label><input id="cost" type="number" min="0" step="0.01" placeholder="900"></div>
+<div><label for="sell">Selling price (₦) *</label><input id="sell" type="number" min="0" step="0.01" placeholder="1200"></div>
+</div>
+<label for="qty">Quantity in stock</label><input id="qty" type="number" min="0" step="1" value="0">
+<div class="actions"><button onclick="saveProduct()">Save product</button><button class="secondary" onclick="clearForm()">Clear</button></div>
+<p id="message" class="muted" role="status"></p>
+</section>
+
+<section class="card">
+<h2>Find a product</h2>
+<label for="search">Search by name or barcode</label><input id="search" placeholder="Start typing..." oninput="render()">
+<div id="products"></div>
+</section>
+<section class="card">
+<h2>What this version can do</h2>
+<p class="muted">Product registration, editable buying/selling prices, stock quantity, local phone storage and a camera barcode-scanner attempt. Barcode scanning identifies a saved product by its barcode; it does not automatically know a product's price from the internet.</p>
+</section>
+</main>
+<footer>SmartMart AI · Prototype v0.2 · Your saved prices remain under your control</footer>
+<script>
+const KEY='smartmart_products_v1';let products=[];
+try{products=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){products=[]}
+const $=id=>document.getElementById(id);let stream=null,scanLoop=null,detector=null;
+const money=n=>'₦'+Number(n||0).toLocaleString('en-NG',{maximumFractionDigits:2});
+function persist(){localStorage.setItem(KEY,JSON.stringify(products));render()}
+function clearForm(){$('editId').value='';$('name').value='';$('barcode').value='';$('cost').value='';$('sell').value='';$('qty').value='0';$('formTitle').textContent='Add a product';$('message').textContent=''}
+function saveProduct(){
+ const name=$('name').value.trim(),barcode=$('barcode').value.trim(),cost=Number($('cost').value||0),sell=Number($('sell').value),qty=Number($('qty').value||0),id=$('editId').value;
+ if(!name){$('message').textContent='Please enter a product name.';return}
+ if($('sell').value===''||!Number.isFinite(sell)||sell<0){$('message').textContent='Enter a valid selling price.';return}
+ if(cost<0||qty<0||!Number.isFinite(cost)||!Number.isFinite(qty)){$('message').textContent='Buying price and quantity cannot be negative.';return}
+ const duplicate=products.find(p=>p.barcode&&barcode&&p.barcode===barcode&&p.id!==id);
+ if(duplicate){$('message').textContent='That barcode is already used by '+duplicate.name+'.';return}
+ if(id){const p=products.find(x=>x.id===id);if(!p)return;Object.assign(p,{name,barcode,cost,sell,qty,updated:new Date().toISOString()});$('message').textContent='Product updated.'}
+ else{products.push({id:String(Date.now())+Math.random().toString(16).slice(2),name,barcode,cost,sell,qty});$('message').textContent='Product saved.'}
+ persist();clearForm();
+}
+function editProduct(id){const p=products.find(x=>x.id===id);if(!p)return;$('editId').value=p.id;$('name').value=p.name;$('barcode').value=p.barcode||'';$('cost').value=p.cost;$('sell').value=p.sell;$('qty').value=p.qty;$('formTitle').textContent='Edit product';window.scrollTo({top:0,behavior:'smooth'})}
+function deleteProduct(id){const p=products.find(x=>x.id===id);if(p&&confirm('Delete '+p.name+' from this phone?')){products=products.filter(x=>x.id!==id);persist()}}
+function render(){
+ const q=$('search').value.trim().toLowerCase(),items=products.filter(p=>p.name.toLowerCase().includes(q)||(p.barcode||'').toLowerCase().includes(q));
+ $('count').textContent=products.length;$('worth').textContent=money(products.reduce((s,p)=>s+(+p.cost||0)*(+p.qty||0),0));
+ $('products').innerHTML=items.length?items.map(p=>`<div class="product"><div><strong>${esc(p.name)}</strong><div class="tiny">Barcode: ${esc(p.barcode||'Not added')} · Stock: ${p.qty}</div><div class="tiny">Buying: ${money(p.cost)}</div></div><div style="text-align:right"><div class="price">${money(p.sell)}</div><div class="actions"><button class="secondary" onclick="editProduct('${p.id}')">Edit</button><button class="danger" onclick="deleteProduct('${p.id}')">Delete</button></div></div></div>`).join(''):'<div class="empty">'+(products.length?'No matching products.':'No products saved yet.')+'</div>';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function startCamera(){
+ $('cameraBox').style.display='block';
+ if(!navigator.mediaDevices?.getUserMedia){$('cameraStatus').textContent='This browser cannot access the camera here. Use manual barcode entry or open the app from a secure HTTPS address.';return}
+ if(!('BarcodeDetector' in window)){$('cameraStatus').textContent='This browser does not provide built-in barcode detection. Manual barcode entry is available below.';return}
+ try{
+  detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code']});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  $('video').srcObject=stream;await $('video').play();$('cameraStatus').textContent='Camera is on. Hold the barcode steady inside the camera view.';
+  scanLoop=setInterval(scanFrame,450);
+ }catch(e){$('cameraStatus').textContent='Could not start camera: '+(e.message||'permission or browser restriction')+'. Check camera permission, or use manual barcode entry.';stopCamera(false)}
+}
+async function scanFrame(){
+ if(!detector||!$('video').videoWidth)return;
+ try{const codes=await detector.detect($('video'));if(codes.length){const code=codes[0].rawValue;$('barcode').value=code;$('search').value=code;render();const p=products.find(x=>x.barcode===code);$('cameraStatus').textContent=p?'Found '+p.name+' — '+money(p.sell):'Barcode '+code+' scanned. This product is not saved yet; enter its name and prices below.';if(p)editProduct(p.id);stopCamera(false)}}catch(e){}
+}
+function stopCamera(update=true){if(scanLoop){clearInterval(scanLoop);scanLoop=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').srcObject=null;if(update&&$('cameraBox').style.display!=='none')$('cameraStatus').textContent='Camera stopped.'}
+render();
+</script>
+</body>
+</html>
